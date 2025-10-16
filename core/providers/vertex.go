@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -126,6 +127,25 @@ func getAuthClient(key schemas.Key) (*http.Client, error) {
 	return actual.(*http.Client), nil
 }
 
+// isCustomEndpoint checks if a model string is a Vertex AI custom endpoint path.
+// Custom endpoint format: projects/{project}/locations/{region}/endpoints/{endpoint}
+// Returns: isCustom (bool), region (string), fullPath (string)
+//
+// Example: "projects/123/locations/us-central1/endpoints/456" returns:
+//   - isCustom: true
+//   - region: "us-central1"
+//   - fullPath: "projects/123/locations/us-central1/endpoints/456"
+func isCustomEndpoint(model string) (bool, string, string) {
+	// Pattern matches: projects/{project}/locations/{region}/endpoints/{endpoint}
+	// Captures the region part for use in the base URL
+	pattern := regexp.MustCompile(`^projects/[^/]+/locations/([^/]+)/endpoints/[^/]+`)
+	matches := pattern.FindStringSubmatch(model)
+	if len(matches) >= 2 {
+		return true, matches[1], model
+	}
+	return false, "", ""
+}
+
 // GetProviderKey returns the provider identifier for Vertex.
 func (provider *VertexProvider) GetProviderKey() schemas.ModelProvider {
 	return schemas.Vertex
@@ -193,19 +213,36 @@ func (provider *VertexProvider) ChatCompletion(ctx context.Context, key schemas.
 	}
 
 	projectID := key.VertexKeyConfig.ProjectID
-	if projectID == "" {
-		return nil, newConfigurationError("project ID is not set", schemas.Vertex)
-	}
-
 	region := key.VertexKeyConfig.Region
-	if region == "" {
-		return nil, newConfigurationError("region is not set in key config", schemas.Vertex)
-	}
 
-	url := fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1beta1/projects/%s/locations/%s/endpoints/openapi/chat/completions", region, projectID, region)
+	// Check if the model is a custom endpoint path
+	isCustom, customRegion, customPath := isCustomEndpoint(request.Model)
 
-	if strings.Contains(request.Model, "claude") {
-		url = fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/anthropic/models/%s:rawPredict", region, projectID, region, request.Model)
+	var url string
+	if isCustom {
+		// For custom endpoints, extract region from the path and construct the URL
+		// Use the appropriate prediction method based on model type
+		if strings.Contains(request.Model, "claude") {
+			// Custom Claude models use rawPredict
+			url = fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1/%s:rawPredict", customRegion, customPath)
+		} else {
+			// Other custom models use predict
+			url = fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1/%s:predict", customRegion, customPath)
+		}
+	} else {
+		// Standard model path - validate required config
+		if projectID == "" {
+			return nil, newConfigurationError("project ID is not set", schemas.Vertex)
+		}
+		if region == "" {
+			return nil, newConfigurationError("region is not set in key config", schemas.Vertex)
+		}
+
+		// Construct standard URLs
+		url = fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1beta1/projects/%s/locations/%s/endpoints/openapi/chat/completions", region, projectID, region)
+		if strings.Contains(request.Model, "claude") {
+			url = fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/anthropic/models/%s:rawPredict", region, projectID, region, request.Model)
+		}
 	}
 
 	// Create request
@@ -354,13 +391,19 @@ func (provider *VertexProvider) ChatCompletionStream(ctx context.Context, postHo
 	}
 
 	projectID := key.VertexKeyConfig.ProjectID
-	if projectID == "" {
-		return nil, newConfigurationError("project ID is not set", schemas.Vertex)
-	}
-
 	region := key.VertexKeyConfig.Region
-	if region == "" {
-		return nil, newConfigurationError("region is not set in key config", schemas.Vertex)
+
+	// Check if the model is a custom endpoint path
+	isCustom, customRegion, customPath := isCustomEndpoint(request.Model)
+
+	// Validate required config for standard models
+	if !isCustom {
+		if projectID == "" {
+			return nil, newConfigurationError("project ID is not set", schemas.Vertex)
+		}
+		if region == "" {
+			return nil, newConfigurationError("region is not set in key config", schemas.Vertex)
+		}
 	}
 
 	client, err := getAuthClient(key)
@@ -391,7 +434,14 @@ func (provider *VertexProvider) ChatCompletionStream(ctx context.Context, postHo
 		delete(requestBody, "model")
 		delete(requestBody, "region")
 
-		url := fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/anthropic/models/%s:streamRawPredict", region, projectID, region, request.Model)
+		var url string
+		if isCustom {
+			// Custom Claude endpoint uses streamRawPredict
+			url = fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1/%s:streamRawPredict", customRegion, customPath)
+		} else {
+			// Standard Claude model path
+			url = fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/anthropic/models/%s:streamRawPredict", region, projectID, region, request.Model)
+		}
 
 		// Prepare headers for Vertex Anthropic
 		headers := map[string]string{
@@ -414,7 +464,14 @@ func (provider *VertexProvider) ChatCompletionStream(ctx context.Context, postHo
 			provider.logger,
 		)
 	} else {
-		url := fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1beta1/projects/%s/locations/%s/endpoints/openapi/chat/completions", region, projectID, region)
+		var url string
+		if isCustom {
+			// Custom non-Claude endpoint uses serverStreamingPredict
+			url = fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1/%s:serverStreamingPredict", customRegion, customPath)
+		} else {
+			// Standard non-Claude model uses OpenAPI chat completions endpoint
+			url = fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1beta1/projects/%s/locations/%s/endpoints/openapi/chat/completions", region, projectID, region)
+		}
 		authHeader := map[string]string{}
 		if key.Value != "" {
 			authHeader["Authorization"] = "Bearer " + key.Value
