@@ -53,6 +53,12 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("failed to unmarshal postgres config: %w", err)
 		}
 		c.Config = &postgresConfig
+	case LogStoreTypeSpanner:
+		var spannerConfig SpannerConfig
+		if err := json.Unmarshal(temp.Config, &spannerConfig); err != nil {
+			return fmt.Errorf("failed to unmarshal spanner config: %w", err)
+		}
+		c.Config = &spannerConfig
 	default:
 		return fmt.Errorf("unknown log store type: %s", temp.Type)
 	}

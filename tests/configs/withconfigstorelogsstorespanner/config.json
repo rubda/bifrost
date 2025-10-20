@@ -1,0 +1,21 @@
+{
+  "$schema": "https://www.getbifrost.ai/schema",
+  "config_store": {
+    "enabled": true,
+    "type": "spanner",
+    "config": {
+      "project_id": "test-project",
+      "instance_id": "test-instance",
+      "database_name": "config-db"
+    }
+  },
+  "logs_store": {
+    "enabled": true,
+    "type": "spanner",
+    "config": {
+      "project_id": "test-project",
+      "instance_id": "test-instance",
+      "database_name": "logs-db"
+    }
+  }
+}

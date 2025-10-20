@@ -10,8 +10,9 @@ type ConfigStoreType string
 
 // ConfigStoreTypeSQLite is the type of config store for SQLite.
 const (
-	ConfigStoreTypeSQLite ConfigStoreType = "sqlite"
-	ConfigStoreTypePostgres ConfigStoreType = "postgres"	
+	ConfigStoreTypeSQLite   ConfigStoreType = "sqlite"
+	ConfigStoreTypePostgres ConfigStoreType = "postgres"
+	ConfigStoreTypeSpanner  ConfigStoreType = "spanner"
 )
 
 // Config represents the configuration for the config store.
@@ -58,6 +59,12 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("failed to unmarshal postgres config: %w", err)
 		}
 		c.Config = &postgresConfig
+	case ConfigStoreTypeSpanner:
+		var spannerConfig SpannerConfig
+		if err := json.Unmarshal(temp.Config, &spannerConfig); err != nil {
+			return fmt.Errorf("failed to unmarshal spanner config: %w", err)
+		}
+		c.Config = &spannerConfig
 	default:
 		return fmt.Errorf("unknown config store type: %s", temp.Type)
 	}

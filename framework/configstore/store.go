@@ -152,6 +152,11 @@ func NewConfigStore(ctx context.Context, config *Config, logger schemas.Logger) 
 			return newPostgresConfigStore(ctx, postgresConfig, logger)
 		}
 		return nil, fmt.Errorf("invalid postgres config: %T", config.Config)
+	case ConfigStoreTypeSpanner:
+		if spannerConfig, ok := config.Config.(*SpannerConfig); ok {
+			return newSpannerConfigStore(ctx, spannerConfig, logger)
+		}
+		return nil, fmt.Errorf("invalid spanner config: %T", config.Config)
 	}
 	return nil, fmt.Errorf("unsupported config store type: %s", config.Type)
 }

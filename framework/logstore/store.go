@@ -13,8 +13,9 @@ type LogStoreType string
 
 // LogStoreTypeSQLite is the type of log store for SQLite.
 const (
-	LogStoreTypeSQLite LogStoreType = "sqlite"
+	LogStoreTypeSQLite   LogStoreType = "sqlite"
 	LogStoreTypePostgres LogStoreType = "postgres"
+	LogStoreTypeSpanner  LogStoreType = "spanner"
 )
 
 // LogStore is the interface for the log store.
@@ -42,6 +43,11 @@ func NewLogStore(ctx context.Context,config *Config, logger schemas.Logger) (Log
 			return newPostgresLogStore(ctx, postgresConfig, logger)
 		}
 		return nil, fmt.Errorf("invalid postgres config: %T", config.Config)
+	case LogStoreTypeSpanner:
+		if spannerConfig, ok := config.Config.(*SpannerConfig); ok {
+			return newSpannerLogStore(ctx, spannerConfig, logger)
+		}
+		return nil, fmt.Errorf("invalid spanner config: %T", config.Config)
 	default:
 		return nil, fmt.Errorf("unsupported log store type: %s", config.Type)
 	}
